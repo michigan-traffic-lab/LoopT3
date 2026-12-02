@@ -1,0 +1,690 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>LoopT³: Looped Test-Time Training as a Neural Optimizer</title>
+<meta name="description" content="LoopT³ turns a feed-forward 3DGS model into a learned optimizer. It renders its Gaussians, feeds the residuals back into the same test-time-training network and corrects them in a loop, in linear time.">
+<meta property="og:title" content="LoopT³: Looped Test-Time Training as a Neural Optimizer for Feed-forward 3DGS Reconstruction">
+<meta property="og:description" content="A feed-forward 3DGS model that checks and corrects its own Gaussians in a loop, in linear time.">
+<meta property="og:image" content="assets/teaser.png">
+<meta name="theme-color" content="#6a5a8f">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%236A5A8F'/%3E%3Cpath d='M20 22a14 14 0 1 1 0 20' fill='none' stroke='white' stroke-width='6' stroke-linecap='round'/%3E%3Cpath d='M14 16l7 6-8 4z' fill='white'/%3E%3C/svg%3E">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --ink: #17151d;
+    --ink-2: #3a3745;
+    --muted: #6c6979;
+    --accent: #6a5a8f;
+    --accent-deep: #4b3f6b;
+    --accent-soft: #f2eff8;
+    --accent-line: #ddd5ec;
+    --gray-bar: #a9a6b4;
+    --line: #e9e6ef;
+    --bg: #ffffff;
+    --bg-soft: #fafafc;
+    --radius: 18px;
+    --shadow: 0 1px 2px rgba(23, 21, 29, .04), 0 12px 32px rgba(23, 21, 29, .06);
+    --w-text: 760px;
+    --w-media: 1100px;
+    color-scheme: light;
+  }
+  * { box-sizing: border-box; }
+  html { scroll-behavior: smooth; scroll-padding-top: 72px; }
+  body {
+    margin: 0; background: var(--bg); color: var(--ink);
+    font: 17px/1.65 Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+    -webkit-font-smoothing: antialiased; text-rendering: optimizeLegibility;
+  }
+  img { max-width: 100%; height: auto; display: block; }
+  a { color: var(--accent-deep); text-decoration: none; }
+  sup { line-height: 0; font-size: .7em; }
+  .wrap { width: min(var(--w-media), 100% - 40px); margin-inline: auto; }
+  .text { max-width: var(--w-text); }
+  .center { margin-inline: auto; text-align: center; }
+  .nw { white-space: nowrap; }
+
+  /* ---------- Navigation ---------- */
+  nav.top {
+    position: fixed; inset: 0 0 auto 0; z-index: 50; height: 56px;
+    display: flex; align-items: center; background: rgba(255, 255, 255, .82);
+    backdrop-filter: saturate(160%) blur(14px); -webkit-backdrop-filter: saturate(160%) blur(14px);
+    border-bottom: 1px solid var(--line); transform: translateY(-100%); transition: transform .3s ease;
+  }
+  nav.top.show { transform: none; }
+  nav.top .wrap { display: flex; align-items: center; gap: 28px; }
+  nav.top .brand { font-weight: 800; letter-spacing: -.02em; color: var(--ink); white-space: nowrap; }
+  nav.top .brand span { color: var(--accent); }
+  nav.top .links { display: flex; gap: 22px; overflow-x: auto; scrollbar-width: none; }
+  nav.top .links::-webkit-scrollbar { display: none; }
+  nav.top .links a { color: var(--muted); font-size: .9rem; font-weight: 500; white-space: nowrap; }
+  nav.top .links a:hover, nav.top .links a.on { color: var(--ink); }
+
+  /* ---------- Hero ---------- */
+  header.hero {
+    padding: 84px 0 0; text-align: center;
+    background: radial-gradient(1100px 520px at 50% -12%, #efe9f9 0%, rgba(255, 255, 255, 0) 72%);
+  }
+  .eyebrow {
+    display: inline-block; font-size: .74rem; font-weight: 700; letter-spacing: .14em; text-transform: uppercase;
+    color: var(--accent);
+  }
+  h1.title { font-size: clamp(3.2rem, 9vw, 5.6rem); line-height: 1; margin: 14px 0 0; font-weight: 800; letter-spacing: -.045em; }
+  h1.title span { color: var(--accent); }
+  .subtitle {
+    font-size: clamp(1.15rem, 2.4vw, 1.55rem); line-height: 1.35; font-weight: 600; color: var(--ink-2);
+    max-width: 820px; margin: 18px auto 0; letter-spacing: -.01em;
+  }
+  .authors { margin-top: 26px; font-size: 1.04rem; font-weight: 500; }
+  .authors span { display: inline-block; margin: 2px 11px; white-space: nowrap; }
+  .affil { color: var(--muted); font-size: .93rem; margin-top: 4px; }
+  .affil span { display: inline-block; margin: 0 9px; }
+  .buttons { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; margin-top: 26px; }
+  .btn {
+    display: inline-flex; align-items: center; gap: 8px; padding: 10px 18px; border-radius: 999px;
+    background: var(--ink); color: #fff; font-weight: 600; font-size: .92rem; border: 0; cursor: pointer;
+    transition: transform .15s ease, background .15s ease;
+  }
+  .btn:hover { transform: translateY(-1px); background: #2b2833; }
+  .btn.soon { background: #efeef3; color: #8c8996; cursor: default; transform: none; }
+  .btn svg { width: 16px; height: 16px; flex: none; }
+  .hero-media { margin: 52px auto 0; max-width: 780px; }
+  .tldr {
+    margin: 22px auto 0; max-width: 900px; background: var(--accent-soft); border: 1px solid var(--accent-line);
+    border-radius: 14px; padding: 14px 22px; font-size: 1.02rem; color: var(--ink-2); text-align: left;
+  }
+  .tldr b { color: var(--accent-deep); }
+
+  .metrics {
+    display: grid; grid-template-columns: repeat(3, 1fr); margin: 44px auto 0; max-width: 960px;
+    border-top: 1px solid var(--line); border-bottom: 1px solid var(--line);
+  }
+  .metric { padding: 26px 18px; text-align: center; }
+  .metric + .metric { border-left: 1px solid var(--line); }
+  .metric .num { font-size: clamp(2rem, 4.4vw, 2.7rem); font-weight: 800; letter-spacing: -.03em; color: var(--accent); line-height: 1.05; }
+  .metric .txt { color: var(--muted); font-size: .9rem; margin: 8px auto 0; line-height: 1.45; max-width: 250px; }
+
+  /* ---------- Sections ---------- */
+  section { padding: 92px 0; }
+  section.soft { background: var(--bg-soft); border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); }
+  .head { margin-bottom: 34px; }
+  h2 { font-size: clamp(1.7rem, 3.4vw, 2.3rem); line-height: 1.18; margin: 10px 0 12px; letter-spacing: -.025em; font-weight: 750; }
+  .lead { color: var(--muted); font-size: 1.06rem; margin: 0; max-width: var(--w-text); text-wrap: pretty; }
+  .abstract p { text-align: left; text-wrap: pretty; color: var(--ink-2); margin: 0; font-size: 1.02rem; line-height: 1.75; }
+
+  .card { background: #fff; border: 1px solid var(--line); border-radius: var(--radius); padding: 22px; box-shadow: var(--shadow); }
+  .card.fig { display: flex; flex-direction: column; justify-content: center; }
+  figure { margin: 0; }
+  figcaption { color: var(--muted); font-size: .88rem; line-height: 1.55; margin-top: 12px; }
+  figcaption b { color: var(--ink-2); }
+  .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 24px; align-items: stretch; }
+  .grid-2 > *, .grid-side > * { min-width: 0; }
+  .grid-side { display: grid; grid-template-columns: minmax(0, 1.75fr) minmax(0, 1fr); gap: 24px; align-items: start; }
+  .stack > * + * { margin-top: 24px; }
+
+  /* Steps */
+  .steps { display: flex; flex-direction: column; gap: 18px; justify-content: center; }
+  .step { display: grid; grid-template-columns: 40px 1fr; gap: 14px; align-items: start; }
+  .step .n {
+    width: 34px; height: 34px; border-radius: 50%; background: var(--accent); color: #fff; font-weight: 700;
+    display: grid; place-items: center; font-size: .95rem; margin-top: 2px;
+  }
+  .step h3 { margin: 0; font-size: 1.05rem; letter-spacing: -.01em; }
+  .step p { margin: 2px 0 0; color: var(--muted); font-size: .95rem; line-height: 1.55; }
+
+  /* Ablation chart (diverging bars from the single pass) */
+  .abl { display: grid; grid-template-columns: 172px 1fr; row-gap: 12px; column-gap: 16px; align-items: center; margin-top: 6px; }
+  .abl .lab { font-size: .92rem; color: var(--ink-2); text-align: right; }
+  .abl .track { position: relative; height: 26px; }
+  .abl .zero { position: absolute; top: -6px; bottom: -6px; width: 1px; background: #c7c3d1; }
+  .abl .bar { position: absolute; top: 5px; height: 16px; }
+  .abl .bar.pos { border-radius: 0 5px 5px 0; }
+  .abl .bar.neg { border-radius: 5px 0 0 5px; }
+  .abl .val { position: absolute; top: 2px; font-size: .86rem; font-weight: 600; color: var(--ink); white-space: nowrap; }
+  .abl .axis { grid-column: 2; position: relative; height: 22px; font-size: .75rem; color: var(--muted); }
+  .abl .axis span { position: absolute; transform: translateX(-50%); top: 4px; }
+
+  /* Before/after slider */
+  .compare { position: relative; overflow: hidden; border-radius: 14px; user-select: none; --pos: 50%; background: #ddd; touch-action: pan-y; }
+  .compare .before { clip-path: inset(0 calc(100% - var(--pos)) 0 0); }
+  .compare .before img { width: 100%; }
+  .compare .after { position: absolute; inset: 0; clip-path: inset(0 0 0 var(--pos)); }
+  .compare .after img { width: 100%; height: 100%; object-fit: cover; }
+  .compare .bar { position: absolute; top: 0; bottom: 0; left: var(--pos); width: 2px; background: #fff; transform: translateX(-1px); box-shadow: 0 0 8px rgba(0,0,0,.35); pointer-events: none; }
+  .compare .knob {
+    position: absolute; top: 50%; left: var(--pos); width: 42px; height: 42px; border-radius: 50%; background: #fff;
+    transform: translate(-50%, -50%); box-shadow: 0 4px 14px rgba(0,0,0,.28); display: grid; place-items: center; pointer-events: none;
+  }
+  .compare .knob svg { width: 20px; height: 20px; color: var(--accent); }
+  .compare input[type=range] { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: ew-resize; }
+  .tag {
+    position: absolute; top: 12px; padding: 5px 11px; border-radius: 999px; font-size: .78rem; font-weight: 600;
+    background: rgba(23, 21, 29, .72); color: #fff; pointer-events: none; backdrop-filter: blur(3px); white-space: nowrap;
+  }
+  .tag.l { left: 12px; }
+  .tag.r { right: 12px; background: rgba(106, 90, 143, .94); }
+  .tag.v { background: rgba(106, 90, 143, .94); }
+
+  /* Looped refinement: error-map slider with the renderings below */
+  #loop-compare { background: #000004; }
+  .rgbs { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-top: 12px; }
+  .rgb { position: relative; overflow: hidden; border-radius: 14px; background: #ddd; }
+  .rgb img { width: 100%; }
+  .tag.bl { top: auto; bottom: 12px; left: 12px; display: inline-flex; align-items: center; gap: 7px; }
+  .cbar {
+    display: inline-block; width: 90px; height: 7px; border-radius: 4px;
+    background: linear-gradient(90deg, #000004, #210c4a 12.5%, #57106e 25%, #8a226a 37.5%, #bc3754 50%, #e45a31 62.5%, #f98e09 75%, #f9cb35 87.5%, #fcffa4);
+  }
+  #loop-thumbs { margin: 0 0 16px; }
+
+  /* Thumbnails and pills */
+  .thumbs { display: flex; gap: 10px; margin-top: 14px; overflow-x: auto; padding-bottom: 4px; }
+  .thumb {
+    flex: 0 0 auto; width: 124px; border: 2px solid transparent; border-radius: 10px; padding: 0; background: none;
+    cursor: pointer; overflow: hidden; opacity: .62; transition: opacity .15s ease, border-color .15s ease;
+  }
+  .thumb img { width: 100%; aspect-ratio: 16 / 9; object-fit: cover; }
+  .thumb span { display: block; font: 600 .74rem/1.3 Inter, sans-serif; color: var(--ink-2); padding: 5px 2px 2px; text-align: left; }
+  .thumb:hover { opacity: .9; }
+  .thumb[aria-pressed=true] { opacity: 1; border-color: var(--accent); }
+  .pills { display: flex; flex-wrap: wrap; gap: 8px; }
+  .pill {
+    border: 1px solid var(--line); background: #fff; color: var(--ink-2); border-radius: 999px; padding: 7px 15px;
+    font: 500 .88rem/1.2 Inter, sans-serif; cursor: pointer; transition: all .15s ease;
+  }
+  .pill:hover { border-color: var(--accent-line); }
+  .pill[aria-pressed=true], .pill[aria-selected=true] { background: var(--ink); border-color: var(--ink); color: #fff; }
+  .pill:focus-visible, .btn:focus-visible, .thumb:focus-visible { outline: 3px solid #b59bc8; outline-offset: 2px; }
+
+  /* Side panel numbers */
+  .facts { list-style: none; padding: 0; margin: 18px 0 0; }
+  .facts li { display: grid; grid-template-columns: 92px 1fr; gap: 12px; padding: 12px 0; border-top: 1px solid var(--line); align-items: baseline; }
+  .facts .k { font-weight: 800; color: var(--accent); font-size: 1.25rem; letter-spacing: -.02em; white-space: nowrap; }
+  .facts .v { color: var(--muted); font-size: .9rem; line-height: 1.45; }
+
+  /* Results table */
+  .table-wrap { overflow-x: auto; }
+  table { border-collapse: collapse; width: 100%; font-size: .94rem; font-variant-numeric: tabular-nums; }
+  th, td { padding: 9px 10px; text-align: right; border-bottom: 1px solid var(--line); white-space: nowrap; }
+  th:first-child, td:first-child { text-align: left; }
+  thead th { font-size: .74rem; color: var(--muted); font-weight: 600; text-transform: uppercase; letter-spacing: .06em; }
+  tr.group td { font-size: .72rem; color: var(--muted); text-transform: uppercase; letter-spacing: .08em; padding-top: 16px; border-bottom: 0; font-weight: 600; }
+  tr.ours td { background: var(--accent-soft); font-weight: 700; color: var(--accent-deep); }
+  tr.ours td:first-child { border-radius: 8px 0 0 8px; }
+  tr.ours td:last-child { border-radius: 0 8px 8px 0; }
+  .note { font-size: .82rem; color: var(--muted); margin: 10px 0 0; }
+  .tabs { display: flex; gap: 8px; margin-bottom: 14px; }
+
+  /* Side-by-side comparison with synchronized zoom */
+  .duo { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin-top: 16px; --zx: 50%; --zy: 50%; }
+  .pane { position: relative; overflow: hidden; border-radius: 14px; background: #ddd; cursor: zoom-in; }
+  .pane img { width: 100%; aspect-ratio: 16 / 9; object-fit: cover; transform-origin: var(--zx) var(--zy); transition: transform .25s ease; }
+  .duo.zoom .pane img { transform: scale(2.4); }
+  .duo.zoom .pane { cursor: zoom-out; }
+  .controls { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 14px; align-items: end; }
+  .controls .label { font-size: .72rem; font-weight: 700; letter-spacing: .1em; text-transform: uppercase; color: var(--muted); margin-bottom: 8px; }
+
+  /* BibTeX */
+  .bib { position: relative; }
+  pre {
+    margin: 0; background: #16141c; color: #ebe7f3; border-radius: 16px; padding: 22px 24px; overflow-x: auto;
+    font: .86rem/1.6 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  }
+  .copy { position: absolute; top: 12px; right: 12px; }
+  footer { padding: 36px 0 48px; color: var(--muted); font-size: .85rem; text-align: center; border-top: 1px solid var(--line); }
+
+  /* Reveal on scroll */
+  .reveal { opacity: 0; transform: translateY(18px); transition: opacity .7s ease, transform .7s ease; }
+  .reveal.in { opacity: 1; transform: none; }
+  @media (prefers-reduced-motion: reduce) {
+    html { scroll-behavior: auto; }
+    .reveal { opacity: 1; transform: none; transition: none; }
+    .pane img, nav.top, .btn { transition: none; }
+  }
+
+  @media (max-width: 860px) {
+    .grid-2, .grid-side { grid-template-columns: 1fr; }
+  }
+  @media (max-width: 640px) {
+    body { font-size: 16px; }
+    .wrap { width: calc(100% - 32px); }
+    header.hero { padding-top: 56px; }
+    section { padding: 64px 0; }
+    .metrics { grid-template-columns: 1fr; }
+    .metric + .metric { border-left: 0; border-top: 1px solid var(--line); }
+    .card { padding: 16px; }
+    .abl { grid-template-columns: 110px 1fr; column-gap: 10px; }
+    .abl .lab { font-size: .8rem; }
+    .duo { grid-template-columns: 1fr; }
+    table { font-size: .84rem; }
+    th, td { padding: 8px 5px; }
+    thead th { font-size: .66rem; letter-spacing: .03em; }
+    .copy { position: static; margin-bottom: 10px; }
+    .tldr { padding: 12px 16px; }
+    .tag { font-size: .7rem; padding: 4px 9px; top: 8px; }
+    .tag.l { left: 8px; }
+    .tag.r { right: 8px; }
+    .tag.bl { bottom: 8px; left: 8px; gap: 5px; }
+    .cbar { width: 56px; }
+  }
+</style>
+</head>
+<body>
+
+<nav class="top" id="nav" aria-label="Sections">
+  <div class="wrap">
+    <a class="brand" href="#top">LoopT<span>³</span></a>
+    <div class="links">
+      <a href="#abstract">Abstract</a><a href="#method">Method</a><a href="#loop">Refinement</a>
+      <a href="#results">Results</a><a href="#comparison">Comparison</a><a href="#restored">Restored views</a><a href="#bibtex">BibTeX</a>
+    </div>
+  </div>
+</nav>
+
+<header class="hero" id="top">
+  <div class="wrap">
+    <span class="eyebrow">Feed-forward 3DGS · Test-time training · Learned optimization</span>
+    <h1 class="title">LoopT<span>³</span></h1>
+    <p class="subtitle">Looped Test-Time Training as a Neural Optimizer for Feed-forward 3DGS Reconstruction</p>
+    <div class="authors">
+      <span>Xujie Song<sup>1</sup></span><span>Haowei Sun<sup>1</sup></span><span>Jun Gao<sup>1</sup></span><span>Xintao Yan<sup>2</sup></span><span>Jiawei Wang<sup>1,*</sup></span><span>Henry X. Liu<sup>1,*</sup></span>
+    </div>
+    <div class="affil">
+      <span><sup>1</sup>University of Michigan</span><span><sup>2</sup>The University of Hong Kong</span>
+    </div>
+    <!-- Replace a "soon" button with a link once it is public, e.g. <a class="btn" href="https://arxiv.org/abs/...">. -->
+    <div class="buttons">
+      <span class="btn soon" title="Coming soon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M5 4l14 16M19 4L5 20"/></svg>arXiv · soon</span>
+      <a class="btn" href="https://github.com/michigan-traffic-lab/LoopT3" target="_blank" rel="noopener"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M16 18l6-6-6-6M8 6l-6 6 6 6"/></svg>Code</a>
+      <a class="btn" href="#bibtex"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M7 7h4v4c0 3-2 4-4 5M15 7h4v4c0 3-2 4-4 5"/></svg>BibTeX</a>
+    </div>
+
+    <figure class="hero-media card">
+      <img src="assets/teaser.png" width="1820" height="772" alt="LoopT3 maps input images to Gaussians and refines them by running its TTT network in a loop; the renderings sharpen from K=0 to K=2.">
+    </figure>
+    <p class="tldr"><b>TL;DR</b> LoopT³ renders its own Gaussians, compares them with the input views and feeds the residuals back into the same test-time-training network to correct them. Its cost stays linear in the number of views, and to the best of our knowledge it is the first linear-time feed-forward 3DGS method that surpasses optimization-based methods in PSNR with 64 views.</p>
+
+    <div class="metrics">
+      <div class="metric"><div class="num">+1.25 dB</div><div class="txt">PSNR over the previous best linear-time method, with 64 views</div></div>
+      <div class="metric"><div class="num">&gt;30×</div><div class="txt">faster than optimization-based methods, which it beats in PSNR with 64 views</div></div>
+      <div class="metric"><div class="num">+0.8 dB</div><div class="txt">PSNR at extrapolated views with diffusion-restored views</div></div>
+    </div>
+  </div>
+</header>
+
+<section id="abstract">
+  <div class="wrap">
+    <div class="text center reveal">
+      <span class="eyebrow">Abstract</span>
+    </div>
+    <div class="text center abstract reveal" style="margin-top:14px">
+      <p>Feed-forward 3D Gaussian Splatting (3DGS) methods reconstruct scenes within seconds, but they predict the Gaussians in a single pass without feedback. As a result, they fall behind optimization-based methods in reconstruction quality with long input sequences. To this end, we propose <b>LoopT³</b>, a linear-time feed-forward 3DGS method that uses a looped test-time training (TTT) network as a neural optimizer to refine the Gaussians iteratively. In each loop, it feeds the residuals between its renderings and the input views back into the same network to correct the Gaussians. To improve the quality at extrapolated views, LoopT³ uses a unified optimization framework that treats views imagined by a video diffusion model as additional constraints and cross-checks them against the captured views. On <span class="nw">DL3DV-140</span> and Tanks&amp;Temples with 16 to 64 input views, LoopT³ achieves the highest PSNR among all compared methods and outperforms the previous state-of-the-art linear-time method by up to 1.25&nbsp;dB. To the best of our knowledge, it is the first linear-time feed-forward 3DGS method that surpasses optimization-based methods in PSNR with 64 input views, while running over 30× faster. Adding the imagined views further improves PSNR at extrapolated views by up to 0.8&nbsp;dB, and the final renderings even surpass the images produced by the diffusion model alone.</p>
+    </div>
+  </div>
+</section>
+
+<section class="soft" id="method">
+  <div class="wrap">
+    <div class="head reveal">
+      <span class="eyebrow">Method</span>
+      <h2>Reconstruction as learned optimization</h2>
+      <p class="lead">Optimization-based methods check their Gaussians against the input views. Feed-forward methods do not. LoopT³ brings this check into a single network.</p>
+    </div>
+    <div class="grid-2 reveal">
+      <figure class="card fig">
+        <img src="assets/idea.svg" width="1654" height="727" alt="Solution space: a single feed-forward pass leaves a large error; LoopT3 moves closer to the optimum step by step; restored views narrow the feasible region." loading="lazy">
+        <figcaption><b>Single pass vs. loop.</b> (a) A feed-forward model keeps the error of its single prediction. (b) LoopT³ refines it toward the optimum. (c) Restored views add constraints that guide it even closer.</figcaption>
+      </figure>
+      <div class="card steps">
+        <div class="step"><div class="n">1</div><div><h3>Memorize once</h3><p>A test-time training (TTT) network writes all input views into its fast weights, in linear time.</p></div></div>
+        <div class="step"><div class="n">2</div><div><h3>Render and compare</h3><p>Each loop renders every input view from the Gaussians of the <i>other</i> views and takes the residual.</p></div></div>
+        <div class="step"><div class="n">3</div><div><h3>Correct</h3><p>The residuals return to the same network, which reuses its fast weights to update the Gaussians.</p></div></div>
+        <div class="step"><div class="n">+</div><div><h3>Imagine and verify</h3><p>A video diffusion model restores far-away views, which LoopT³ adds back and cross-checks against the captured views.</p></div></div>
+      </div>
+    </div>
+    <figure class="card reveal" style="margin-top:24px">
+      <img src="assets/method.png" width="2430" height="782" alt="LoopT3 architecture: a neural optimizer with a 24-layer TTT network looped K times, and a constraint adder that restores renderings with a video diffusion model." loading="lazy">
+      <figcaption><b>Architecture.</b> (a) The neural optimizer runs the 24-layer TTT network in a loop, reading the fast weights it computed once from the input views. (b) The constraint adder restores blurry renderings at far-away poses with a video diffusion model and adds them back as extra views.</figcaption>
+    </figure>
+    <div class="card reveal" style="margin-top:24px">
+      <div class="grid-side" style="align-items:center">
+        <div>
+          <div class="abl" role="img" aria-label="PSNR gain of K=2 over the single pass: full model +0.26 dB, without free offsets +0.22 dB, shuffled residuals −0.59 dB, without residual feedback −0.81 dB.">
+            <div class="lab">Full model</div>
+            <div class="track"><div class="zero" style="left:69.23%"></div><div class="bar pos" style="left:69.23%;width:20%;background:var(--accent)"></div><div class="val" style="left:calc(89.23% + 8px)">+0.26</div></div>
+            <div class="lab">w/o free offsets</div>
+            <div class="track"><div class="zero" style="left:69.23%"></div><div class="bar pos" style="left:69.23%;width:16.92%;background:#b59bc8"></div><div class="val" style="left:calc(86.15% + 8px)">+0.22</div></div>
+            <div class="lab">Shuffled residuals</div>
+            <div class="track"><div class="zero" style="left:69.23%"></div><div class="bar neg" style="left:23.85%;width:45.38%;background:var(--gray-bar)"></div><div class="val" style="left:calc(69.23% + 8px)">−0.59</div></div>
+            <div class="lab">w/o residual feedback</div>
+            <div class="track"><div class="zero" style="left:69.23%"></div><div class="bar neg" style="left:6.92%;width:62.31%;background:var(--gray-bar)"></div><div class="val" style="left:calc(69.23% + 8px)">−0.81</div></div>
+            <div class="axis"><span style="left:7.69%">−0.8</span><span style="left:38.46%">−0.4</span><span style="left:69.23%">0</span><span style="left:100%">+0.4</span></div>
+          </div>
+        </div>
+        <div>
+          <span class="eyebrow">Ablation</span>
+          <h3 style="margin:8px 0 6px;font-size:1.2rem;letter-spacing:-.01em">Residual feedback loop is the key</h3>
+          <p style="margin:0;color:var(--muted);font-size:.94rem">PSNR gain of two loops over the single pass (dB) on <span class="nw">DL3DV-140</span> with 32 views. Without residuals, or with residuals of the wrong view, the loop makes <b>every</b> scene worse. The free 3D offsets add a small but consistent gain.</p>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section id="loop">
+  <div class="wrap">
+    <div class="head reveal">
+      <span class="eyebrow">Looped refinement</span>
+      <h2>Each loop recovers fine details</h2>
+      <p class="lead">Drag to compare the error maps of the single pass (K&nbsp;=&nbsp;0) and two loops (K&nbsp;=&nbsp;2) on <span class="nw">DL3DV-140</span> test views with 64 input views, where both maps share one color scale.</p>
+    </div>
+    <div class="thumbs reveal" id="loop-thumbs" role="group" aria-label="Scene">
+      <button class="thumb" aria-pressed="true" data-scene="bookstore" data-psnr="28.96 30.29" data-mae="0.0232 0.0201"><img src="assets/loop/bookstore_thumb.jpg" alt=""><span>Bookstore</span></button>
+      <button class="thumb" aria-pressed="false" data-scene="supermarket" data-psnr="31.21 32.41" data-mae="0.0174 0.0154"><img src="assets/loop/supermarket_thumb.jpg" alt=""><span>Supermarket</span></button>
+      <button class="thumb" aria-pressed="false" data-scene="hall" data-psnr="31.78 33.04" data-mae="0.0145 0.0127"><img src="assets/loop/hall_thumb.jpg" alt=""><span>Hall</span></button>
+      <button class="thumb" aria-pressed="false" data-scene="museum" data-psnr="29.27 30.04" data-mae="0.0236 0.0203"><img src="assets/loop/museum_thumb.jpg" alt=""><span>Museum</span></button>
+      <button class="thumb" aria-pressed="false" data-scene="park" data-psnr="28.44 29.55" data-mae="0.0231 0.0204"><img src="assets/loop/park_thumb.jpg" alt=""><span>Park</span></button>
+    </div>
+    <div class="grid-side reveal" style="align-items:stretch">
+      <div>
+        <div class="compare" id="loop-compare">
+          <div class="before"><img id="loop-e0" src="assets/loop/bookstore_k0_err.jpg" width="960" height="536" alt="Error map of the single pass, K = 0" loading="lazy"></div>
+          <div class="after"><img id="loop-e2" src="assets/loop/bookstore_k2_err.jpg" width="960" height="536" alt="Error map after two loops, K = 2" loading="lazy"></div>
+          <div class="bar"></div>
+          <div class="knob"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M9 6l-6 6 6 6M15 6l6 6-6 6"/></svg></div>
+          <span class="tag l" id="loop-tag-e0">K = 0 · MAE 0.0232</span><span class="tag r" id="loop-tag-e2">K = 2 · MAE 0.0201</span>
+          <span class="tag bl">Error <span>low</span><i class="cbar" aria-hidden="true"></i><span>high</span></span>
+          <input type="range" min="0" max="100" value="50" aria-label="Compare the error maps of K = 0 and K = 2">
+        </div>
+        <div class="rgbs">
+          <div class="rgb"><img id="loop-k0" src="assets/loop/bookstore_k0.jpg" width="960" height="536" alt="Rendering of the single pass, K = 0" loading="lazy"><span class="tag l" id="loop-tag-k0">K = 0 · 28.96 dB</span></div>
+          <div class="rgb"><img id="loop-k2" src="assets/loop/bookstore_k2.jpg" width="960" height="536" alt="Rendering after two loops, K = 2" loading="lazy"><span class="tag l v" id="loop-tag-k2">K = 2 · 30.29 dB</span></div>
+        </div>
+      </div>
+      <div class="card fig">
+        <img src="assets/psnr_k.svg" width="640" height="560" alt="PSNR versus loop iterations K on DL3DV-140 for 16, 32 and 64 input views." loading="lazy">
+        <ul class="facts">
+          <li><span class="k">+0.41 dB</span><span class="v">gain of the loop with 64 views (+0.26 with 32, +0.20 with 16)</span></li>
+          <li><span class="k">140/140</span><span class="v">scenes improved with 32 and 64 views</span></li>
+          <li><span class="k">≈ 0.5×</span><span class="v">time of the first pass per loop, since the fast weights are reused</span></li>
+        </ul>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="soft" id="results">
+  <div class="wrap">
+    <div class="head reveal">
+      <span class="eyebrow">Results</span>
+      <h2>State of the art at every view count</h2>
+      <p class="lead">LoopT³ has the highest PSNR on <span class="nw">DL3DV-140</span> and on Tanks&amp;Temples, a zero-shot test, with 16, 32 and 64 input views.</p>
+    </div>
+    <div class="grid-2 reveal">
+      <figure class="card fig">
+        <img src="assets/pareto.svg" width="720" height="533" style="max-width:470px;width:100%;margin:0 auto" alt="PSNR versus reconstruction time on DL3DV-140 with 32 input views; LoopT3 lies above the previous Pareto frontier." loading="lazy">
+        <figcaption><b>Quality vs. time</b> on <span class="nw">DL3DV-140</span> with 32 input views. LoopT³ lies above the previous Pareto frontier.</figcaption>
+      </figure>
+      <div class="card">
+        <div class="tabs" role="tablist" aria-label="Dataset">
+          <button class="pill" role="tab" aria-selected="true" data-tab="dl3dv"><span class="nw">DL3DV-140</span></button>
+          <button class="pill" role="tab" aria-selected="false" data-tab="tnt">Tanks&amp;Temples</button>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>PSNR ↑</th><th>16 views</th><th>32 views</th><th>64 views</th></tr></thead>
+            <tbody data-panel="dl3dv">
+              <tr class="group"><td colspan="4">Optimization-based · minutes</td></tr>
+              <tr><td>3DGS</td><td>21.20</td><td>23.60</td><td>26.55</td></tr>
+              <tr><td>Mip-Splatting</td><td>20.88</td><td>23.32</td><td>26.29</td></tr>
+              <tr><td>Scaffold-GS</td><td>22.13</td><td>24.77</td><td>27.07</td></tr>
+              <tr class="group"><td colspan="4">Feed-forward · seconds</td></tr>
+              <tr><td>Long-LRM</td><td>22.66</td><td>24.10</td><td>24.63</td></tr>
+              <tr><td>ReSplat</td><td>23.51</td><td>24.76</td><td>OOM</td></tr>
+              <tr><td>tttLRM</td><td>23.60</td><td>25.07</td><td>25.95</td></tr>
+              <tr class="ours"><td>LoopT³ (ours)</td><td>24.53</td><td>26.17</td><td>27.20</td></tr>
+            </tbody>
+            <tbody data-panel="tnt" hidden>
+              <tr class="group"><td colspan="4">Optimization-based · minutes</td></tr>
+              <tr><td>3DGS</td><td>16.76</td><td>18.10</td><td>20.78</td></tr>
+              <tr><td>Mip-Splatting</td><td>16.82</td><td>18.39</td><td>20.08</td></tr>
+              <tr><td>Scaffold-GS</td><td>17.02</td><td>18.41</td><td>20.96</td></tr>
+              <tr class="group"><td colspan="4">Feed-forward · seconds · zero-shot</td></tr>
+              <tr><td>Long-LRM</td><td>17.51</td><td>18.38</td><td>19.11</td></tr>
+              <tr><td>ReSplat</td><td>18.42</td><td>19.74</td><td>20.66</td></tr>
+              <tr><td>tttLRM</td><td>18.15</td><td>19.22</td><td>20.31</td></tr>
+              <tr class="ours"><td>LoopT³ (ours)</td><td>18.74</td><td>19.93</td><td>21.08</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <p class="note">OOM: out of GPU memory. Numbers as reported in the paper.</p>
+      </div>
+    </div>
+    <figure class="card reveal" style="margin-top:24px">
+      <img src="assets/scaling.svg" width="1484" height="357" alt="Inference time and peak memory of LoopT3 grow linearly with the number of input views, and time grows linearly with K." loading="lazy">
+      <figcaption><b>Linear in the number of views.</b> Time and peak memory grow linearly with the input views for every K, because the views are memorized once and the fast weights are reused in every loop.</figcaption>
+    </figure>
+  </div>
+</section>
+
+<section id="comparison">
+  <div class="wrap">
+    <div class="head reveal">
+      <span class="eyebrow">Comparison</span>
+      <h2>Sharper renderings than prior methods</h2>
+      <p class="lead">Choose a scene and a baseline. Hover over an image to zoom into both.</p>
+    </div>
+    <div class="reveal">
+      <div class="controls">
+        <div>
+          <div class="label">Scene</div>
+          <div class="thumbs" id="cmp-scenes" role="group" aria-label="Scene" style="margin-top:0">
+            <button class="thumb" aria-pressed="true" data-scene="lobby1"><img src="assets/compare/lobby1_thumb.jpg" alt=""><span>DL3DV · Lobby</span></button>
+            <button class="thumb" aria-pressed="false" data-scene="lobby2"><img src="assets/compare/lobby2_thumb.jpg" alt=""><span>DL3DV · Lobby 2</span></button>
+            <button class="thumb" aria-pressed="false" data-scene="truck1"><img src="assets/compare/truck1_thumb.jpg" alt=""><span>T&amp;T · Truck</span></button>
+            <button class="thumb" aria-pressed="false" data-scene="truck2"><img src="assets/compare/truck2_thumb.jpg" alt=""><span>T&amp;T · Truck 2</span></button>
+          </div>
+        </div>
+        <div>
+          <div class="label">Baseline</div>
+          <div class="pills" id="cmp-methods" role="group" aria-label="Baseline">
+            <button class="pill" aria-pressed="true" data-method="tttlrm">tttLRM</button>
+            <button class="pill" aria-pressed="false" data-method="longlrm">Long-LRM</button>
+            <button class="pill" aria-pressed="false" data-method="3dgs">3DGS</button>
+            <button class="pill" aria-pressed="false" data-method="gt">Ground truth</button>
+          </div>
+        </div>
+      </div>
+      <div class="duo" id="duo">
+        <div class="pane"><img id="cmp-left" src="assets/compare/lobby1_tttlrm.jpg" width="960" height="540" alt="Baseline rendering"><span class="tag l" id="cmp-left-tag">tttLRM · 26.00 dB</span></div>
+        <div class="pane"><img id="cmp-right" src="assets/compare/lobby1_ours.jpg" width="960" height="540" alt="LoopT3 rendering"><span class="tag r" id="cmp-right-tag">LoopT³ · 28.19 dB</span></div>
+      </div>
+      <p class="note">Tanks&amp;Temples is a zero-shot test: no feed-forward method was trained on it. PSNR of each rendering from the paper.</p>
+    </div>
+  </div>
+</section>
+
+<section class="soft" id="restored">
+  <div class="wrap">
+    <div class="head reveal">
+      <span class="eyebrow">Diffusion priors</span>
+      <h2>Imagine, then verify</h2>
+      <p class="lead">Far from the inputs, renderings turn blurry. A video diffusion model restores them, and LoopT³ adds them back as extra constraints that it cross-checks against the captured views in its loop.</p>
+    </div>
+    <div class="grid-2 reveal">
+      <div>
+        <div class="compare" data-sync="restored">
+          <div class="before"><img src="assets/restored/origin.jpg" width="960" height="536" alt="Extrapolated view reconstructed from the input views only" loading="lazy"></div>
+          <div class="after"><img src="assets/restored/rebuild.jpg" width="960" height="536" alt="The same view after adding the restored views" loading="lazy"></div>
+          <div class="bar"></div>
+          <div class="knob"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M9 6l-6 6 6 6M15 6l6 6-6 6"/></svg></div>
+          <span class="tag l">Inputs only · 18.82 dB</span><span class="tag r">+ Restored · 25.58 dB</span>
+          <input type="range" min="0" max="100" value="50" aria-label="Compare without and with restored views">
+        </div>
+        <p class="note">Rendering at an extrapolated <span class="nw">DL3DV-140</span> test view with 32 input views.</p>
+      </div>
+      <div>
+        <div class="compare" data-sync="restored">
+          <div class="before"><img src="assets/restored/dp_origin.jpg" width="960" height="536" alt="Depth of the extrapolated view reconstructed from the input views only" loading="lazy"></div>
+          <div class="after"><img src="assets/restored/dp_rebuild.jpg" width="960" height="536" alt="Depth of the same view after adding the restored views" loading="lazy"></div>
+          <div class="bar"></div>
+          <div class="knob"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M9 6l-6 6 6 6M15 6l6 6-6 6"/></svg></div>
+          <span class="tag l">Inputs only</span><span class="tag r">+ Restored</span>
+          <input type="range" min="0" max="100" value="50" aria-label="Compare the depth without and with restored views">
+        </div>
+        <p class="note">Depth at the same view. Both sliders move together.</p>
+      </div>
+    </div>
+    <div class="card reveal" style="margin-top:24px">
+      <div class="grid-side" style="align-items:center">
+        <img src="assets/extrapolation_gain.svg" width="650" height="448" style="max-width:500px;width:100%;margin:0 auto" alt="PSNR gain at extrapolated views grouped by distance: LoopT3 with restored views improves at every distance and surpasses the restored images." loading="lazy">
+        <ul class="facts" style="margin:0">
+          <li><span class="k">+0.60 dB</span><span class="v">average PSNR gain at the 1,889 extrapolated views</span></li>
+          <li><span class="k">+0.81 dB</span><span class="v">gain at the farthest views (41+ frames away)</span></li>
+          <li><span class="k">+0.37 dB</span><span class="v">over the restored images themselves, since the loop checks them</span></li>
+        </ul>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section id="bibtex">
+  <div class="wrap">
+    <div class="head reveal"><span class="eyebrow">Citation</span><h2>BibTeX</h2></div>
+    <div class="bib reveal">
+<pre id="bib">@misc{song2026loopt3,
+  title  = {LoopT$^3$: Looped Test-Time Training as a Neural Optimizer
+            for Feed-forward 3DGS Reconstruction},
+  author = {Song, Xujie and Sun, Haowei and Gao, Jun and Yan, Xintao
+            and Wang, Jiawei and Liu, Henry X.},
+  year   = {2026}
+}</pre>
+      <button class="pill copy" id="copy-bib">Copy</button>
+    </div>
+  </div>
+</section>
+
+<footer><div class="wrap">LoopT³ · Looped Test-Time Training as a Neural Optimizer</div></footer>
+
+<script>
+(function () {
+  // Navigation bar: appears once the title has scrolled away; highlights the current section.
+  var nav = document.getElementById('nav');
+  var title = document.querySelector('h1.title');
+  new IntersectionObserver(function (e) { nav.classList.toggle('show', !e[0].isIntersecting); }).observe(title);
+  var links = Array.prototype.slice.call(document.querySelectorAll('nav.top .links a'));
+  var spy = new IntersectionObserver(function (entries) {
+    entries.forEach(function (en) {
+      if (en.isIntersecting) links.forEach(function (a) { a.classList.toggle('on', a.getAttribute('href') === '#' + en.target.id); });
+    });
+  }, { rootMargin: '-45% 0px -50% 0px' });
+  document.querySelectorAll('section[id]').forEach(function (s) { spy.observe(s); });
+
+  // Reveal on scroll.
+  var rv = new IntersectionObserver(function (entries) {
+    entries.forEach(function (en) { if (en.isIntersecting) { en.target.classList.add('in'); rv.unobserve(en.target); } });
+  }, { rootMargin: '0px 0px -8% 0px' });
+  document.querySelectorAll('.reveal').forEach(function (el) { rv.observe(el); });
+
+  // Before/after sliders. Sliders with the same data-sync value move together.
+  document.querySelectorAll('.compare').forEach(function (box) {
+    var input = box.querySelector('input[type=range]');
+    var set = function () {
+      var peers = box.dataset.sync ? document.querySelectorAll('.compare[data-sync="' + box.dataset.sync + '"]') : [box];
+      Array.prototype.forEach.call(peers, function (p) {
+        p.querySelector('input[type=range]').value = input.value;
+        p.style.setProperty('--pos', input.value + '%');
+      });
+    };
+    input.addEventListener('input', set); set();
+  });
+
+  // Exclusive button groups.
+  function group(sel, attr, onPick) {
+    var btns = document.querySelectorAll(sel);
+    btns.forEach(function (b) {
+      b.addEventListener('click', function () {
+        btns.forEach(function (o) { o.setAttribute(attr, o === b); });
+        onPick(b);
+      });
+    });
+  }
+
+  // Looped refinement scenes: full renderings with K = 0 and K = 2 and their error maps.
+  function loopSrc(scene) {
+    return ['k0', 'k2', 'k0_err', 'k2_err'].map(function (k) { return 'assets/loop/' + scene + '_' + k + '.jpg'; });
+  }
+  group('#loop-thumbs .thumb', 'aria-pressed', function (b) {
+    var src = loopSrc(b.dataset.scene), psnr = b.dataset.psnr.split(' '), mae = b.dataset.mae.split(' ');
+    ['loop-k0', 'loop-k2', 'loop-e0', 'loop-e2'].forEach(function (id, i) { document.getElementById(id).src = src[i]; });
+    document.getElementById('loop-tag-k0').textContent = 'K = 0 · ' + psnr[0] + ' dB';
+    document.getElementById('loop-tag-k2').textContent = 'K = 2 · ' + psnr[1] + ' dB';
+    document.getElementById('loop-tag-e0').textContent = 'K = 0 · MAE ' + mae[0];
+    document.getElementById('loop-tag-e2').textContent = 'K = 2 · MAE ' + mae[1];
+  });
+
+  var preload = new IntersectionObserver(function (entries) {
+    if (!entries.some(function (en) { return en.isIntersecting; })) return;
+    preload.disconnect();
+    document.querySelectorAll('#loop-thumbs .thumb').forEach(function (b) {
+      loopSrc(b.dataset.scene).forEach(function (u) { new Image().src = u; });
+    });
+  }, { rootMargin: '800px 0px' });
+  preload.observe(document.getElementById('loop'));
+
+  // Results tabs.
+  group('.tabs .pill', 'aria-selected', function (b) {
+    document.querySelectorAll('tbody[data-panel]').forEach(function (t) { t.hidden = t.dataset.panel !== b.dataset.tab; });
+  });
+
+  // Side-by-side comparison (PSNR of each rendering from the qualitative figure of the paper).
+  var PSNR = {
+    lobby1: { ours: '28.19', tttlrm: '26.00', longlrm: '24.48', '3dgs': '24.93' },
+    lobby2: { ours: '27.80', tttlrm: '26.97', longlrm: '25.21', '3dgs': '24.56' },
+    truck1: { ours: '22.36', tttlrm: '19.18', longlrm: '17.88', '3dgs': '17.43' },
+    truck2: { ours: '24.11', tttlrm: '20.43', longlrm: '19.76', '3dgs': '19.51' }
+  };
+  var NAME = { tttlrm: 'tttLRM', longlrm: 'Long-LRM', '3dgs': '3DGS', gt: 'Ground truth' };
+  var cmp = { scene: 'lobby1', method: 'tttlrm' };
+  function drawCmp() {
+    var p = PSNR[cmp.scene];
+    document.getElementById('cmp-left').src = 'assets/compare/' + cmp.scene + '_' + cmp.method + '.jpg';
+    document.getElementById('cmp-right').src = 'assets/compare/' + cmp.scene + '_ours.jpg';
+    document.getElementById('cmp-left-tag').textContent = NAME[cmp.method] + (p[cmp.method] ? ' · ' + p[cmp.method] + ' dB' : '');
+    document.getElementById('cmp-right-tag').textContent = 'LoopT³ · ' + p.ours + ' dB';
+  }
+  group('#cmp-scenes .thumb', 'aria-pressed', function (b) { cmp.scene = b.dataset.scene; drawCmp(); });
+  group('#cmp-methods .pill', 'aria-pressed', function (b) { cmp.method = b.dataset.method; drawCmp(); });
+  Object.keys(PSNR).forEach(function (s) {
+    ['ours', 'tttlrm', 'longlrm', '3dgs', 'gt'].forEach(function (m) { new Image().src = 'assets/compare/' + s + '_' + m + '.jpg'; });
+  });
+
+  // Synchronized zoom: hovering (or tapping) one pane zooms both at the same relative point.
+  var duo = document.getElementById('duo');
+  duo.querySelectorAll('.pane').forEach(function (pane) {
+    function aim(ev) {
+      var r = pane.getBoundingClientRect();
+      duo.style.setProperty('--zx', ((ev.clientX - r.left) / r.width * 100) + '%');
+      duo.style.setProperty('--zy', ((ev.clientY - r.top) / r.height * 100) + '%');
+    }
+    pane.addEventListener('pointermove', function (ev) { if (ev.pointerType === 'mouse') aim(ev); });
+    pane.addEventListener('pointerenter', function (ev) { if (ev.pointerType === 'mouse') { aim(ev); duo.classList.add('zoom'); } });
+    pane.addEventListener('pointerleave', function (ev) { if (ev.pointerType === 'mouse') duo.classList.remove('zoom'); });
+    pane.addEventListener('click', function (ev) { if (ev.pointerType !== 'mouse') { aim(ev); duo.classList.toggle('zoom'); } });
+  });
+
+  // Copy BibTeX.
+  document.getElementById('copy-bib').addEventListener('click', function () {
+    var btn = this, text = document.getElementById('bib').textContent;
+    if (!navigator.clipboard) return;
+    navigator.clipboard.writeText(text).then(function () {
+      btn.textContent = 'Copied'; setTimeout(function () { btn.textContent = 'Copy'; }, 1500);
+    }, function () {});
+  });
+})();
+</script>
+</body>
+</html>
