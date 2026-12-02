@@ -5,9 +5,16 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>LoopT³: Looped Test-Time Training as a Neural Optimizer</title>
 <meta name="description" content="LoopT³ turns a feed-forward 3DGS model into a learned optimizer. It renders its Gaussians, feeds the residuals back into the same test-time-training network and corrects them in a loop, in linear time.">
+<!-- Link previews (X, LinkedIn, Slack, ...). Crawlers need absolute URLs: update them if the page moves to another address. -->
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://michigan-traffic-lab.github.io/LoopT3/">
 <meta property="og:title" content="LoopT³: Looped Test-Time Training as a Neural Optimizer for Feed-forward 3DGS Reconstruction">
 <meta property="og:description" content="A feed-forward 3DGS model that checks and corrects its own Gaussians in a loop, in linear time.">
-<meta property="og:image" content="assets/teaser.png">
+<meta property="og:image" content="https://michigan-traffic-lab.github.io/LoopT3/assets/preview.jpg">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="LoopT3 maps input images to Gaussians and refines them by running its TTT network in a loop; the renderings sharpen from K=0 to K=2.">
+<meta name="twitter:card" content="summary_large_image">
 <meta name="theme-color" content="#6a5a8f">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%236A5A8F'/%3E%3Cpath d='M20 22a14 14 0 1 1 0 20' fill='none' stroke='white' stroke-width='6' stroke-linecap='round'/%3E%3Cpath d='M14 16l7 6-8 4z' fill='white'/%3E%3C/svg%3E">
 <link rel="preconnect" href="https://fonts.googleapis.com">
